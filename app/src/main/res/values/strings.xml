@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Switch DNS 测速</string>
+
+    <!-- Main Screen -->
+    <string name="current_network">当前网络</string>
+    <string name="wifi_name">WiFi 名称</string>
+    <string name="ip_address">IP 地址</string>
+    <string name="not_connected">未连接</string>
+    <string name="unknown">未知</string>
+
+    <!-- Speed Test -->
+    <string name="start_test">开始测速</string>
+    <string name="stop_test">停止测速</string>
+    <string name="testing">测速中…</string>
+    <string name="test_progress">测试进度</string>
+    <string name="testing_dns">正在测试: %s</string>
+
+    <!-- Results -->
+    <string name="recommended_dns">推荐 DNS</string>
+    <string name="test_results">测试结果</string>
+    <string name="speed_format">%.2f MB/s</string>
+    <string name="latency_format">%d ms</string>
+    <string name="no_results">暂无测试结果</string>
+    <string name="test_failed">测试失败</string>
+    <string name="timeout">超时</string>
+
+    <!-- DNS Info -->
+    <string name="primary_dns">主 DNS</string>
+    <string name="secondary_dns">备用 DNS</string>
+    <string name="resolved_ip">解析 IP</string>
+    <string name="download_speed">下载速度</string>
+
+    <!-- Actions -->
+    <string name="copy_dns">复制 DNS</string>
+    <string name="copied">已复制到剪贴板</string>
+    <string name="refresh">刷新</string>
+    <string name="update_dns_list">更新 DNS 列表</string>
+
+    <!-- Errors -->
+    <string name="network_error">网络错误</string>
+    <string name="no_wifi_connection">请连接 WiFi 网络</string>
+    <string name="dns_resolve_failed">DNS 解析失败</string>
+    <string name="connection_timeout">连接超时</string>
+</resources>

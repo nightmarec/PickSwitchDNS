@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Nintendo Switch 风格的 DNS 图标 -->
+    <!-- 背景圆 -->
+    <path
+        android:fillColor="#E60012"
+        android:pathData="M54,54m-40,0a40,40 0,1 1,80 0a40,40 0,1 1,-80 0"/>
+
+    <!-- DNS 文字 D -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M30,40h8c6,0 10,4 10,14s-4,14 -10,14h-8v-28zM38,62c3,0 4,-3 4,-8s-1,-8 -4,-8h-2v16h2z"/>
+
+    <!-- DNS 文字 N -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M52,40h6l6,16v-16h6v28h-6l-6,-16v16h-6v-28z"/>
+
+    <!-- DNS 文字 S -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M78,46c0,-4 -2,-6 -6,-6 -2,0 -4,1 -4,3 0,2 1,3 4,4l3,1c5,2 7,4 7,9 0,6 -4,12 -12,12 -8,0 -12,-5 -12,-11h6c0,4 2,6 6,6 3,0 5,-2 5,-4 0,-2 -2,-3 -5,-4l-3,-1c-4,-2 -6,-4 -6,-9 0,-5 4,-10 11,-10 7,0 11,4 11,10h-5z"/>
+</vector>
