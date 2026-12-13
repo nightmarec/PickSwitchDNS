@@ -26,11 +26,22 @@ class SpeedTestUseCaseTest {
 
     private class FakeExecutor(
         val resolve: suspend (DnsServer) -> DnsResolveResult,
+        val resolveGame: suspend (DnsServer) -> DnsResolveResult = { DnsResolveResult.Failed(0, "无记录") },
         val download: suspend (String) -> DownloadTestResult = { DownloadTestResult.Timeout }
     ) : SpeedTestExecutor {
         val downloads = mutableListOf<String>()
+        val gameQueries = mutableListOf<DnsServer>()
 
         override suspend fun resolveDns(dnsServer: DnsServer) = resolve(dnsServer)
+
+        override suspend fun resolveDns(dnsServer: DnsServer, hostname: String) = when (hostname) {
+            SpeedTestConfig.TEST_HOSTNAME -> resolve(dnsServer)
+            "atum.hac.lp1.d4c.nintendo.net" -> {
+                gameQueries += dnsServer
+                resolveGame(dnsServer)
+            }
+            else -> throw AssertionError("意外的域名 $hostname")
+        }
 
         override suspend fun testDownloadForIp(resolvedIp: String): DownloadTestResult {
             downloads += resolvedIp
@@ -108,17 +119,110 @@ class SpeedTestUseCaseTest {
     }
 
     @Test
+    fun gameIpsStayPerDnsInBothProgressAndFinalResultsWhenDownloadIsShared() = runTest {
+        val otherSubnet = "203.0.114.1"
+        val fake = FakeExecutor(
+            resolve = {
+                if (it == servers.last()) DnsResolveResult.Failed(7, "无记录")
+                else DnsResolveResult.Success(listOf(ipA), it.id.toLong())
+            },
+            resolveGame = {
+                delay(10L - it.id.toLong())
+                when (it) {
+                    servers[0] -> DnsResolveResult.Success(listOf(ipB, otherSubnet), 99)
+                    servers[1] -> DnsResolveResult.Success(listOf(otherSubnet, ipB), 88)
+                    else -> DnsResolveResult.Failed(77, "超时")
+                }
+            },
+            download = { success(4096) }
+        )
+        val events = SpeedTestUseCase(fake).executeSpeedTest(servers).toList()
+        assertEquals(servers.take(3), fake.gameQueries.sortedBy { it.id })
+        assertEquals(listOf(ipA), fake.downloads)
+        val ipDone = events.filterIsInstance<SpeedTestProgress.IpCompleted>().single()
+        val results = ipDone.updatedResults
+        assertEquals(listOf(ipB, otherSubnet, null), results.map { it.gameDownloadIp })
+        assertEquals(listOf(true, false, null), results.map { it.isGameDomainConsistent })
+        assertEquals(listOf(false, true, true), results.map { it.reusedSpeedFromIp })
+        assertEquals(listOf(1L, 2L, 3L), results.map { it.latencyMs })
+        assertTrue(results.all { it.isSuccess && it.downloadSpeedBps == 4096L && it.resolvedIp == ipA })
+        val done = events.last() as SpeedTestProgress.Completed
+        assertEquals(results, done.sortedResults.take(3))
+        assertEquals(ipDone.completedResults.toSet(), done.sortedResults.toSet())
+        assertNull(done.sortedResults.last().gameDownloadIp)
+        assertEquals(NetworkDiagnostic.AllSameIpDetected(ipA, 3), done.diagnostic)
+    }
+
+    @Test
+    fun gameLookupExceptionDoesNotChangePrimarySpeedOrDiagnostics() = runTest {
+        val fake = FakeExecutor(
+            resolve = { DnsResolveResult.Success(listOf(ipA), 42) },
+            resolveGame = { throw java.io.IOException("离线") },
+            download = { success(5000) }
+        )
+        val done = completed(fake, servers.take(1))
+        val result = done.sortedResults.single()
+        assertTrue(result.isSuccess)
+        assertEquals(ipA, result.resolvedIp)
+        assertEquals(42L, result.latencyMs)
+        assertEquals(5000L, result.downloadSpeedBps)
+        assertNull(result.errorMessage)
+        assertNull(result.gameDownloadIp)
+        assertNull(result.isGameDomainConsistent)
+        assertSame(NetworkDiagnostic.Normal, done.diagnostic)
+    }
+
+    @Test
+    fun missingOrBlankAddressesHaveUnknownConsistency() {
+        val result = SpeedTestResult(servers.first(), resolvedIp = ipA, gameDownloadIp = ipB)
+        for (missing in listOf(null, "", "  ")) {
+            assertNull(result.copy(resolvedIp = missing).isGameDomainConsistent)
+            assertNull(result.copy(gameDownloadIp = missing).isGameDomainConsistent)
+        }
+        assertEquals(false, result.copy(gameDownloadIp = "203.0.113.256").isGameDomainConsistent)
+    }
+
+    @Test
+    fun gameCancellationStopsSiblingsAndPropagates() = runTest {
+        var active = 0
+        val fake = FakeExecutor(
+            resolve = { DnsResolveResult.Success(listOf(ipA), 3) },
+            resolveGame = {
+                if (it == servers.last()) throw CancellationException("游戏下载域名查询取消")
+                active++
+                try {
+                    awaitCancellation()
+                } finally {
+                    active--
+                }
+            }
+        )
+        try {
+            completed(fake)
+            fail("辅助解析取消被吞掉")
+        } catch (e: CancellationException) {
+            assertEquals("游戏下载域名查询取消", e.message)
+        }
+        assertEquals(0, active)
+    }
+
+    @Test
     fun limitsConcurrentResolutions() = runTest {
         var active = 0
         var peak = 0
-        val fake = FakeExecutor(resolve = {
-            peak = maxOf(peak, ++active)
+        var gamePeak = 0
+        suspend fun lookup(game: Boolean): DnsResolveResult {
+            active++
+            peak = maxOf(peak, active)
+            if (game) gamePeak = maxOf(gamePeak, active)
             delay(10)
             active--
-            DnsResolveResult.Success(listOf(ipA), 10)
-        })
+            return DnsResolveResult.Success(listOf(ipA), 10)
+        }
+        val fake = FakeExecutor(resolve = { lookup(false) }, resolveGame = { lookup(true) })
         completed(fake, List(SpeedTestConfig.DNS_CONCURRENCY * 2) { servers.first() })
         assertEquals(SpeedTestConfig.DNS_CONCURRENCY, peak)
+        assertEquals(SpeedTestConfig.DNS_CONCURRENCY, gamePeak)
     }
 
     @Test
@@ -170,6 +274,7 @@ class SpeedTestUseCaseTest {
             })
         }
         assertTrue(fake.downloads.isEmpty())
+        assertTrue(fake.gameQueries.isEmpty())
     }
 
     @Test

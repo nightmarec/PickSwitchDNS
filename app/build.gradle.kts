@@ -7,20 +7,22 @@ plugins {
 android {
     namespace = "com.example.switchdns"
     compileSdk = 35
+    ndkVersion = "26.3.11579264"
 
     defaultConfig {
         applicationId = "com.example.switchdns"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -40,6 +42,16 @@ android {
 
     buildFeatures {
         compose = true
+    }
+
+    packaging.resources {
+        // AGP 优先执行合并。保留协程服务合并，排除 dnsjava 的桌面 JVM 服务。
+        merges -= "/META-INF/services/**"
+        merges += "/META-INF/services/kotlinx.coroutines.*"
+        excludes += setOf(
+            "/META-INF/services/java.net.spi.InetAddressResolverProvider",
+            "/META-INF/services/sun.net.spi.nameservice.NameServiceDescriptor"
+        )
     }
 }
 
@@ -67,6 +79,7 @@ dependencies {
     // Network
     implementation(libs.okhttp.asProvider())
     implementation(libs.dnsjava)
+    runtimeOnly(libs.slf4j.nop)
     implementation(libs.gson)
 
     // DataStore

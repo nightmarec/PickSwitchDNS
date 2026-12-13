@@ -30,6 +30,7 @@ class SpeedTestHistoryManagerTest {
     private val success = SpeedTestResult(
         dnsServer = server,
         resolvedIp = "203.0.113.10",
+        gameDownloadIp = "203.0.113.200",
         downloadSpeedBps = 1572864,
         downloadSpeedMbps = 1.5,
         latencyMs = 27,
@@ -62,7 +63,12 @@ class SpeedTestHistoryManagerTest {
         val results = listOf(success, failed)
         val time = withStore { history, _ -> history.saveResults(results) }
         withStore { history, _ ->
-            assertEquals(results, history.getLastResults().first().map { it.toSpeedTestResult() })
+            val saved = history.getLastResults().first()
+            assertEquals(success.gameDownloadIp, saved.first().gameDownloadIp)
+            val restored = saved.map { it.toSpeedTestResult() }
+            assertEquals(results, restored)
+            assertEquals(true, restored.first().isGameDomainConsistent)
+            assertNull(restored.last().isGameDomainConsistent)
             assertTrue(time > 0)
             assertEquals(time, history.getLastTestTime().first())
         }
@@ -99,6 +105,27 @@ class SpeedTestHistoryManagerTest {
             )
             assertEquals(expected, history.getLastResults().first().single().toSpeedTestResult())
             assertEquals(456L, history.getLastTestTime().first())
+        }
+    }
+
+    @Test
+    fun v1JsonWithoutGameDownloadIpPreservesDownloadMetricsAndUnknownConsistency() = runTest {
+        withStore { history, store ->
+            store.edit {
+                it[stringPreferencesKey("last_results")] = """
+                    [{"dnsId":"v1","dnsName":"旧 DNS","primaryDns":"192.0.2.10",
+                      "resolvedIp":"203.0.113.5","downloadSpeedBps":1048576,"downloadSpeedMbps":1.0,
+                      "latencyMs":12,"ttfbMs":35,"downloadedBytes":2097152,"downloadTimeMs":2000,
+                      "reusedSpeedFromIp":true,"status":"SUCCESS","testTime":123}]
+                """.trimIndent()
+            }
+            val result = history.getLastResults().first().single().toSpeedTestResult()
+            assertNull(result.gameDownloadIp)
+            assertNull(result.isGameDomainConsistent)
+            assertTrue(result.isSuccess && result.reusedSpeedFromIp)
+            assertEquals("203.0.113.5", result.resolvedIp)
+            assertEquals(1048576L, result.downloadSpeedBps)
+            assertEquals(35L, result.ttfbMs)
         }
     }
 

@@ -21,14 +21,18 @@ import kotlinx.coroutines.sync.withPermit
 class SpeedTestUseCase(
     private val speedTester: SpeedTestExecutor = SpeedTester()
 ) {
-    private data class ResolvedDns(val server: DnsServer, val answer: DnsResolveResult.Success)
+    private data class ResolvedDns(
+        val server: DnsServer,
+        val answer: DnsResolveResult.Success,
+        var gameDownloadIp: String? = null
+    )
 
     fun executeSpeedTest(dnsList: List<DnsServer>): Flow<SpeedTestProgress> = flow {
         val total = dnsList.size
         emit(SpeedTestProgress.Started(total))
         val results = mutableListOf<SpeedTestResult>()
         val successes = arrayOfNulls<ResolvedDns>(total)
-        resolveAll(dnsList) { count, (index, answer) ->
+        resolveAll(dnsList, SpeedTestConfig.TEST_HOSTNAME) { count, (index, answer) ->
             val server = dnsList[index]
             when (answer) {
                 is DnsResolveResult.Success -> successes[index] = ResolvedDns(server, answer)
@@ -40,8 +44,15 @@ class SpeedTestUseCase(
             emit(SpeedTestProgress.ResolvingDns(count, total))
         }
 
-        // 按输入顺序分组，避免并发解析的先后影响下载顺序和复用标记。
         val resolved = successes.filterNotNull()
+        // 同一测速节点下的 DNS 也可能返回不同的游戏下载 IP。
+        resolveAll(resolved.map { it.server }, SpeedTestConfig.GAME_DOWNLOAD_HOSTNAME) { _, (index, answer) ->
+            if (answer is DnsResolveResult.Success) {
+                resolved[index].gameDownloadIp = answer.primaryIp.takeIf { it.isNotBlank() }
+            }
+        }
+
+        // 按输入顺序分组，避免并发解析的先后影响下载顺序和复用标记。
         val groups = resolved.groupBy { it.answer.primaryIp }
         val diagnostic = diagnose(resolved)
         emit(SpeedTestProgress.DnsResolved(total, resolved.size, groups.size, diagnostic))
@@ -58,7 +69,10 @@ class SpeedTestUseCase(
                 DownloadTestResult.Failed(e.message ?: "下载异常")
             }
             val updated = group.mapIndexed { position, dns ->
-                download.toSpeedTestResult(dns.server, ip, dns.answer.latencyMs, reused = position > 0)
+                download.toSpeedTestResult(
+                    dns.server, ip, dns.answer.latencyMs,
+                    reused = position > 0, gameDownloadIp = dns.gameDownloadIp
+                )
             }
             results += updated
             emit(SpeedTestProgress.IpCompleted(
@@ -76,6 +90,7 @@ class SpeedTestUseCase(
 
     private suspend fun resolveAll(
         servers: List<DnsServer>,
+        hostname: String,
         onResult: suspend (Int, IndexedValue<DnsResolveResult>) -> Unit
     ) = coroutineScope {
         val semaphore = Semaphore(SpeedTestConfig.DNS_CONCURRENCY)
@@ -84,7 +99,7 @@ class SpeedTestUseCase(
             launch {
                 val answer = semaphore.withPermit {
                     try {
-                        speedTester.resolveDns(server)
+                        speedTester.resolveDns(server, hostname)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {

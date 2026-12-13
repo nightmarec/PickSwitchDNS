@@ -4,7 +4,9 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.wifi.WifiInfo
 import android.net.wifi.WifiManager
 import android.os.Build
 import androidx.core.content.ContextCompat
@@ -46,10 +48,10 @@ class NetworkUtils(private val context: Context) {
         }
 
         val wifiName = if (networkType == NetworkType.WIFI) {
-            getWifiName()
+            getWifiName(capabilities)
         } else null
 
-        val ipAddress = getLocalIpAddress()
+        val ipAddress = getLocalIpAddress(network)
 
         return NetworkInfo(
             type = networkType,
@@ -62,7 +64,7 @@ class NetworkUtils(private val context: Context) {
     /**
      * 获取 WiFi 名称（SSID）
      */
-    private fun getWifiName(): String? {
+    private fun getWifiName(capabilities: NetworkCapabilities): String? {
         // Android 8.0+ 需要位置权限才能获取 SSID
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val hasLocationPermission = ContextCompat.checkSelfPermission(
@@ -76,8 +78,12 @@ class NetworkUtils(private val context: Context) {
         }
 
         return try {
-            @Suppress("DEPRECATION")
-            val wifiInfo = wifiManager.connectionInfo
+            val wifiInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                capabilities.transportInfo as? WifiInfo
+            } else {
+                @Suppress("DEPRECATION")
+                wifiManager.connectionInfo
+            }
             val ssid = wifiInfo?.ssid
 
             // 移除 SSID 两端的引号
@@ -92,42 +98,25 @@ class NetworkUtils(private val context: Context) {
     /**
      * 获取本机 IP 地址
      */
-    private fun getLocalIpAddress(): String? {
-        return try {
-            // 优先从 WiFi 获取
-            if (wifiManager.isWifiEnabled) {
-                @Suppress("DEPRECATION")
-                val wifiInfo = wifiManager.connectionInfo
-                val ipInt = wifiInfo?.ipAddress ?: 0
-                if (ipInt != 0) {
-                    return formatIpAddress(ipInt)
-                }
-            }
-
-            // 从网络接口获取
-            NetworkInterface.getNetworkInterfaces()?.toList()?.forEach { networkInterface ->
-                if (networkInterface.isUp && !networkInterface.isLoopback) {
-                    networkInterface.inetAddresses?.toList()?.forEach { address ->
-                        if (address is Inet4Address && !address.isLoopbackAddress) {
-                            return address.hostAddress
-                        }
-                    }
-                }
-            }
-            null
-        } catch (e: Exception) {
+    private fun getLocalIpAddress(network: Network): String? {
+        val activeIp = try {
+            connectivityManager.getLinkProperties(network)?.linkAddresses
+                ?.firstOrNull { it.address is Inet4Address && !it.address.isLoopbackAddress }
+                ?.address?.hostAddress
+        } catch (_: SecurityException) {
             null
         }
-    }
+        if (activeIp != null) return activeIp
 
-    /**
-     * 格式化 IP 地址
-     */
-    private fun formatIpAddress(ipInt: Int): String {
-        return "${ipInt and 0xFF}." +
-                "${(ipInt shr 8) and 0xFF}." +
-                "${(ipInt shr 16) and 0xFF}." +
-                "${(ipInt shr 24) and 0xFF}"
+        return try {
+            NetworkInterface.getNetworkInterfaces()?.asSequence()
+                ?.filter { it.isUp && !it.isLoopback }
+                ?.flatMap { it.inetAddresses.asSequence() }
+                ?.firstOrNull { it is Inet4Address && !it.isLoopbackAddress }
+                ?.hostAddress
+        } catch (_: Exception) {
+            null
+        }
     }
 
     /**

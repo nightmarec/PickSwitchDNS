@@ -19,6 +19,9 @@ object SpeedTestConfig {
      */
     const val TEST_HOSTNAME = "ctest-dl-lp1.cdn.nintendo.net"
 
+    /** 游戏下载域名，仅用于对比 CDN 网段。 */
+    const val GAME_DOWNLOAD_HOSTNAME = "atum.hac.lp1.d4c.nintendo.net"
+
     /**
      * 备用测试 URL（连接测试服务器）
      */

@@ -23,6 +23,24 @@ class IpValidatorTest {
     }
 
     @Test
+    fun subnet24ComparesExactlyThreeCompleteOctets() {
+        assertTrue(IpValidator.isSameIpv4Subnet24("203.0.113.0", "203.0.113.255"))
+        assertTrue(IpValidator.isSameIpv4Subnet24("1.2.3.4", "1.2.3.4"))
+        for (other in listOf("2.2.3.4", "1.3.3.4", "1.2.30.4", "1.2.4.4")) {
+            assertFalse(other, IpValidator.isSameIpv4Subnet24("1.2.3.4", other))
+        }
+    }
+
+    @Test
+    fun subnet24RejectsInvalidAddressesOnEitherSide() {
+        for (invalid in listOf("", "1.2.3.", "1.2.3.256", "1.2.3.01", "1.2.3.1 ", "::1")) {
+            assertFalse(invalid, IpValidator.isSameIpv4Subnet24("1.2.3.1", invalid))
+            assertFalse(invalid, IpValidator.isSameIpv4Subnet24(invalid, "1.2.3.1"))
+            assertFalse(invalid, IpValidator.isSameIpv4Subnet24(invalid, invalid))
+        }
+    }
+
+    @Test
     fun detectsOnlyBenchmarkLoopbackAndUnspecifiedAddresses() {
         listOf(
             "198.18.0.0", "198.18.0.1", "198.19.255.254", "198.19.255.255",

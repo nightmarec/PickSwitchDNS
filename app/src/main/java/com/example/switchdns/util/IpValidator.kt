@@ -11,6 +11,10 @@ object IpValidator {
         }
     }
 
+    fun isSameIpv4Subnet24(ip1: String, ip2: String): Boolean =
+        isValidIpv4(ip1) && isValidIpv4(ip2) &&
+            ip1.substringBeforeLast('.') == ip2.substringBeforeLast('.')
+
     fun isFakeOrLocalIp(ip: String): Boolean {
         if (!isValidIpv4(ip)) return false
         return ip.startsWith("198.18.") || ip.startsWith("198.19.") ||

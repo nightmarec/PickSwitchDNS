@@ -1,15 +1,25 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.kts.
+# Gson reads field names, annotations and generic list types reflectively.
+# The same names must survive upgrades for existing DataStore JSON.
+-keepattributes Signature,*Annotation*
+-keep class com.example.switchdns.data.model.** { *; }
+-keep class com.example.switchdns.data.source.RemoteDnsSource$* { *; }
+-keep class com.example.switchdns.data.local.SpeedTestHistoryManager$SerializableResult { *; }
 
-# Keep dnsjava classes
--keep class org.xbill.DNS.** { *; }
+# dnsjava's Windows and JNDI resolver configuration providers are JVM-only.
+-dontwarn com.sun.jna.Library
+-dontwarn com.sun.jna.Memory
+-dontwarn com.sun.jna.Native
+-dontwarn com.sun.jna.Pointer
+-dontwarn com.sun.jna.Structure
+-dontwarn com.sun.jna.Structure$ByReference
+-dontwarn com.sun.jna.Structure$FieldOrder
+-dontwarn com.sun.jna.WString
+-dontwarn com.sun.jna.platform.win32.Win32Exception
+-dontwarn com.sun.jna.ptr.IntByReference
+-dontwarn com.sun.jna.win32.W32APIOptions
+-dontwarn javax.naming.NamingException
+-dontwarn javax.naming.directory.DirContext
+-dontwarn javax.naming.directory.InitialDirContext
 
-# Keep OkHttp
--dontwarn okhttp3.**
--keep class okhttp3.** { *; }
-
-# Keep Gson
--keep class com.google.gson.** { *; }
--keepattributes Signature
--keepattributes *Annotation*
+# dnsjava's build-time annotation.
+-dontwarn lombok.Generated

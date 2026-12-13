@@ -30,6 +30,10 @@ sealed class DownloadTestResult {
 
 interface SpeedTestExecutor {
     suspend fun resolveDns(dnsServer: DnsServer): DnsResolveResult
+    suspend fun resolveDns(dnsServer: DnsServer, hostname: String): DnsResolveResult =
+        if (hostname == SpeedTestConfig.TEST_HOSTNAME) resolveDns(dnsServer)
+        else DnsResolveResult.Failed(0, "不支持指定域名解析")
+
     suspend fun testDownloadForIp(resolvedIp: String): DownloadTestResult
     suspend fun testSpeed(dnsServer: DnsServer): SpeedTestResult
 }
@@ -38,7 +42,8 @@ internal fun DownloadTestResult.toSpeedTestResult(
     dnsServer: DnsServer,
     ip: String,
     latencyMs: Long,
-    reused: Boolean = false
+    reused: Boolean = false,
+    gameDownloadIp: String? = null
 ): SpeedTestResult {
     val result = when (this) {
         is DownloadTestResult.Success -> SpeedTestResult(
@@ -53,7 +58,10 @@ internal fun DownloadTestResult.toSpeedTestResult(
         is DownloadTestResult.Failed -> SpeedTestResult.failed(dnsServer, "下载失败: $error")
         DownloadTestResult.Timeout -> SpeedTestResult.timeout(dnsServer)
     }
-    return result.copy(resolvedIp = ip, latencyMs = latencyMs, reusedSpeedFromIp = reused)
+    return result.copy(
+        resolvedIp = ip, latencyMs = latencyMs, reusedSpeedFromIp = reused,
+        gameDownloadIp = gameDownloadIp
+    )
 }
 
 class SpeedTester(
@@ -66,7 +74,7 @@ class SpeedTester(
     override suspend fun resolveDns(dnsServer: DnsServer): DnsResolveResult =
         resolveDns(dnsServer, SpeedTestConfig.TEST_HOSTNAME)
 
-    suspend fun resolveDns(
+    override suspend fun resolveDns(
         dnsServer: DnsServer,
         hostname: String
     ): DnsResolveResult = dnsResolver.resolve(hostname, dnsServer.primaryDns)

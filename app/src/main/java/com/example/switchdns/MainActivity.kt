@@ -2,12 +2,15 @@ package com.example.switchdns
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import com.example.switchdns.ui.screens.HomeScreen
+import com.example.switchdns.ui.theme.Primary
 import com.example.switchdns.ui.theme.SwitchDNSTheme
 
 /**
@@ -18,7 +21,7 @@ import com.example.switchdns.ui.theme.SwitchDNSTheme
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(Primary.toArgb()))
 
         setContent {
             SwitchDNSTheme {

@@ -9,7 +9,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.Dns
@@ -21,6 +22,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -49,6 +51,7 @@ import com.example.switchdns.data.model.NetworkType
 import com.example.switchdns.data.model.SpeedTestResult
 import com.example.switchdns.domain.usecase.NetworkDiagnostic
 import com.example.switchdns.ui.components.DnsResultItem
+import com.example.switchdns.ui.components.GameDomainNote
 import com.example.switchdns.ui.components.NetworkInfoCard
 import com.example.switchdns.ui.components.NetworkWarning
 import com.example.switchdns.ui.components.SpeedTestProgress
@@ -74,13 +77,19 @@ fun HomeScreen(viewModel: MainViewModel = viewModel()) {
     }
 
     if (state.showCustomDnsDialog) {
-        CustomDnsDialog(
-            servers = state.dnsList.filterNot { it.isBuiltIn },
-            error = state.customDnsError,
+        DnsSourcesDialog(
+            customDnsList = state.customDnsList,
+            customDnsError = state.customDnsError,
+            remoteDnsUrl = state.remoteDnsUrl,
+            remoteDnsCount = state.remoteDnsCount,
+            remoteDnsError = state.remoteDnsError,
             saving = state.isLoadingDns,
             onEdit = viewModel::clearCustomDnsError,
             onAdd = viewModel::addCustomDns,
             onRemove = viewModel::removeCustomDns,
+            onEditRemote = viewModel::clearRemoteDnsError,
+            onUpdateRemote = viewModel::updateRemoteDns,
+            onClearRemote = viewModel::clearRemoteDns,
             onDismiss = { viewModel.showCustomDnsDialog(false) }
         )
     }
@@ -97,7 +106,7 @@ fun HomeScreen(viewModel: MainViewModel = viewModel()) {
                         Icon(Icons.Default.Refresh, "刷新网络")
                     }
                     IconButton(enabled = !state.busy, onClick = { viewModel.showCustomDnsDialog(true) }) {
-                        Icon(Icons.Default.Dns, "自定义 DNS")
+                        Icon(Icons.Default.Dns, "DNS 源管理")
                     }
                     IconButton(onClick = { showGuide = true }) {
                         Icon(Icons.AutoMirrored.Filled.HelpOutline, "配置指南")
@@ -169,16 +178,42 @@ fun HomeScreen(viewModel: MainViewModel = viewModel()) {
             }
             if (state.hasResults) {
                 item { ResultsHeader(state, viewModel::clearHistory) }
-                itemsIndexed(state.testResults, key = { _, result -> result.dnsServer.id }) { index, result ->
-                    DnsResultItem(
-                        result = result,
-                        rank = if (state.isTesting) null else index + 1,
-                        onCopyClick = { viewModel.copyDnsToClipboard(result.dnsServer) }
-                    )
+                if (state.isTesting) {
+                    items(state.testResults, key = { it.dnsServer.id }) { result ->
+                        DnsResultItem(result, rank = null, onCopyClick = {
+                            viewModel.copyDnsToClipboard(result.dnsServer)
+                        })
+                    }
+                } else {
+                    val regions = state.availableRegions
+                    if (regions.size >= 2) {
+                        item { RegionFilters(regions, state.selectedRegion, viewModel::selectRegion) }
+                    }
+                    items(state.filteredRankedResults, key = { it.result.dnsServer.id }) { (rank, result) ->
+                        DnsResultItem(result, rank, onCopyClick = {
+                            viewModel.copyDnsToClipboard(result.dnsServer)
+                        })
+                    }
                 }
             } else if (!state.isTesting) {
                 item { ReadySummary(state) }
             }
+        }
+    }
+}
+
+@Composable
+private fun RegionFilters(regions: List<String>, selected: String?, onSelect: (String?) -> Unit) {
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        item {
+            FilterChip(selected = selected == null, onClick = { onSelect(null) }, label = { Text("全部") })
+        }
+        items(regions, key = { it }) { region ->
+            FilterChip(
+                selected = selected == region,
+                onClick = { onSelect(region) },
+                label = { Text(region) }
+            )
         }
     }
 }
@@ -224,6 +259,7 @@ private fun RecommendedDnsCard(result: SpeedTestResult, onCopy: () -> Unit, onGu
             Text(result.formattedSpeed, style = type.headlineMedium)
             Text(server.addresses(), style = type.bodyLarge)
             result.resolvedIp?.let { Text("CDN  $it", style = type.bodyMedium) }
+            GameDomainNote(result)
             Row(
                 Modifier.fillMaxWidth().padding(top = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -275,10 +311,15 @@ private fun ReadySummary(state: UiState) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        val customCount = state.dnsList.count { !it.isBuiltIn }
         Text(
             if (state.isLoadingDns) "正在加载 DNS…"
-            else "已准备 ${state.dnsList.size} 个 DNS，含 $customCount 个自定义 DNS",
+            else buildString {
+                val custom = state.customDnsList.size
+                val remote = state.remoteDnsCount
+                append("已准备 ${state.dnsList.size} 个 DNS\n")
+                append("内置 ${state.dnsList.size - custom - remote} · 自定义 $custom")
+                if (remote > 0) append(" · 远程 $remote")
+            },
             style = MaterialTheme.typography.titleMedium,
             textAlign = TextAlign.Center
         )

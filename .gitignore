@@ -7,3 +7,4 @@ app/build/
 .spec-workflow/
 .zcf/
 
+.ace-tool/

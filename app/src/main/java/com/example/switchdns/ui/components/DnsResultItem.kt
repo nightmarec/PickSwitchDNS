@@ -46,8 +46,11 @@ fun DnsResultItem(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (rank != null && result.isSuccess) {
-                    Text("#$rank", style = type.labelLarge, color = colors.primary)
+                if (rank != null) {
+                    Text(
+                        "#$rank", style = type.labelLarge,
+                        color = if (result.isSuccess) colors.primary else colors.onSurfaceVariant
+                    )
                 }
                 Text(
                     server.name, Modifier.weight(1f), style = type.titleMedium,
@@ -72,6 +75,7 @@ fun DnsResultItem(
                     if (result.reusedSpeedFromIp) DetailBadge("复用同节点测速")
                 }
             }
+            GameDomainNote(result)
             val metrics = Modifier.padding(top = 8.dp)
             when (result.status) {
                 TestStatus.SUCCESS -> {
@@ -103,6 +107,17 @@ fun DnsResultItem(
             }
         }
     }
+}
+
+@Composable
+internal fun GameDomainNote(result: SpeedTestResult) {
+    val ip = result.gameDownloadIp?.takeIf { it.isNotBlank() } ?: return
+    val label = when (result.isGameDomainConsistent) {
+        true -> "游戏服同节点"
+        false -> "游戏服节点 $ip（不同网段）"
+        null -> "游戏服节点 $ip"
+    }
+    DetailBadge(label)
 }
 
 internal fun DnsServer.addresses(): String = buildString {

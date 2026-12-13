@@ -78,7 +78,8 @@ class SpeedTestHistoryManager internal constructor(
         val reusedSpeedFromIp: Boolean = false,
         val status: String = TestStatus.PENDING.name,
         val errorMessage: String? = null,
-        val testTime: Long = 0
+        val testTime: Long = 0,
+        val gameDownloadIp: String? = null
     ) {
         fun toSpeedTestResult() = SpeedTestResult(
             dnsServer = DnsServer(
@@ -91,6 +92,7 @@ class SpeedTestHistoryManager internal constructor(
                 isBuiltIn = isBuiltIn
             ),
             resolvedIp = resolvedIp,
+            gameDownloadIp = gameDownloadIp,
             downloadSpeedBps = downloadSpeedBps,
             downloadSpeedMbps = downloadSpeedMbps,
             latencyMs = latencyMs,
@@ -113,6 +115,7 @@ class SpeedTestHistoryManager internal constructor(
         region = dnsServer.region,
         isBuiltIn = dnsServer.isBuiltIn,
         resolvedIp = resolvedIp,
+        gameDownloadIp = gameDownloadIp,
         downloadSpeedBps = downloadSpeedBps,
         downloadSpeedMbps = downloadSpeedMbps,
         latencyMs = latencyMs,

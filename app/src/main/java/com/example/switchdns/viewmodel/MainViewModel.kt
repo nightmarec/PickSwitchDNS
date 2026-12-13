@@ -7,11 +7,14 @@ import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.switchdns.data.local.DataStoreCustomDnsManager
+import com.example.switchdns.data.local.DataStoreRemoteDnsManager
 import com.example.switchdns.data.local.SpeedTestHistoryManager
 import com.example.switchdns.data.model.DnsServer
 import com.example.switchdns.data.model.NetworkInfo
 import com.example.switchdns.data.model.SpeedTestResult
 import com.example.switchdns.data.repository.DnsRepository
+import com.example.switchdns.data.repository.DnsSources
+import com.example.switchdns.domain.speedtest.SpeedTestConfig
 import com.example.switchdns.domain.usecase.NetworkDiagnostic
 import com.example.switchdns.domain.usecase.SpeedTestProgress
 import com.example.switchdns.domain.usecase.SpeedTestUseCase
@@ -26,7 +29,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
-    private val dnsRepository = DnsRepository(customDnsStore = DataStoreCustomDnsManager(application))
+    private val dnsRepository = DnsRepository(
+        customDnsStore = DataStoreCustomDnsManager(application),
+        remoteDnsStore = DataStoreRemoteDnsManager(application)
+    )
     private val history = SpeedTestHistoryManager(application)
     private val speedTestUseCase = SpeedTestUseCase()
     private val networkUtils = NetworkUtils(application)
@@ -42,13 +48,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun loadInitialData() {
         refreshNetworkInfo()
         viewModelScope.launch {
-            val servers = try {
+            try {
                 dnsRepository.loadDnsList()
+                val url = dnsRepository.getRemoteDnsUrl()
+                _uiState.update { it.withDnsSources(dnsRepository.sources, url) }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                _uiState.update { it.copy(message = "自定义 DNS 读取失败，已加载内置 DNS") }
-                dnsRepository.getLocalDnsList()
+                _uiState.update {
+                    it.copy(dnsList = dnsRepository.getLocalDnsList(), message = "读取 DNS 源失败，已加载内置 DNS")
+                }
             }
             try {
                 val results = history.getLastResults().first().map { it.toSpeedTestResult() }
@@ -59,7 +68,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } catch (_: Exception) {
                 _uiState.update { it.copy(message = "读取测速记录失败") }
             } finally {
-                _uiState.update { it.copy(dnsList = servers, isLoadingDns = false) }
+                _uiState.update { it.copy(isLoadingDns = false) }
             }
         }
     }
@@ -71,7 +80,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun startSpeedTest() {
         refreshNetworkInfo()
-        val previous = _uiState.value
+        val previous = _uiState.value.copy(selectedRegion = null)
         if (previous.busy || previous.dnsList.isEmpty() || previous.showCustomDnsDialog) return
         if (!previous.networkInfo.isConnected) {
             _uiState.update { it.copy(message = "网络未连接，请检查网络后重试") }
@@ -113,6 +122,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (_uiState.value.isTesting) speedTestJob?.cancel()
     }
 
+    fun selectRegion(region: String?) {
+        _uiState.update { state ->
+            if (state.isTesting) state
+            else state.copy(selectedRegion = region?.takeIf { it in state.availableRegions })
+        }
+    }
+
     fun clearHistory() {
         if (_uiState.value.busy) return
         viewModelScope.launch {
@@ -132,7 +148,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun showCustomDnsDialog(show: Boolean) {
         if (_uiState.value.busy) return
-        _uiState.update { it.copy(showCustomDnsDialog = show, customDnsError = null) }
+        _uiState.update {
+            it.copy(showCustomDnsDialog = show, customDnsError = null, remoteDnsError = null)
+        }
     }
 
     fun clearCustomDnsError() {
@@ -148,8 +166,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
             result.onSuccess { server ->
                 _uiState.update {
-                    it.copy(
-                        dnsList = dnsRepository.dnsList.value,
+                    it.withDnsSources(dnsRepository.sources).copy(
                         isLoadingDns = false,
                         showCustomDnsDialog = false,
                         message = "已添加 ${server.name}"
@@ -168,26 +185,53 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(isLoadingDns = true, customDnsError = null) }
             val removed = dnsRepository.removeCustomDns(id)
             _uiState.update {
-                it.copy(
-                    dnsList = if (removed) dnsRepository.dnsList.value else it.dnsList,
-                    isLoadingDns = false,
-                    customDnsError = if (removed) null else "删除失败，请重试"
-                )
+                if (removed) it.withDnsSources(dnsRepository.sources).copy(isLoadingDns = false)
+                else it.copy(isLoadingDns = false, customDnsError = "删除失败，请重试")
             }
         }
     }
 
     fun refreshRemoteDnsList() {
+        updateRemoteDns(_uiState.value.remoteDnsUrl.ifBlank { SpeedTestConfig.REMOTE_DNS_LIST_URL })
+    }
+
+    fun updateRemoteDns(url: String) = changeRemoteDns(url.trim()) {
+        val count = dnsRepository.refreshRemoteDnsList(url).getOrThrow()
+        "已更新订阅，加载 $count 个远程 DNS"
+    }
+
+    fun clearRemoteDns() = changeRemoteDns("") {
+        dnsRepository.clearRemoteDns()
+        "已清除远程订阅"
+    }
+
+    fun clearRemoteDnsError() {
+        _uiState.update { it.copy(remoteDnsError = null) }
+    }
+
+    private fun changeRemoteDns(url: String, action: suspend () -> String) {
         if (_uiState.value.busy) return
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoadingDns = true) }
-            val success = dnsRepository.refreshRemoteDnsList()
-            _uiState.update {
-                it.copy(
-                    dnsList = if (success) dnsRepository.dnsList.value else it.dnsList,
-                    isLoadingDns = false,
-                    message = if (success) null else "更新 DNS 列表失败"
-                )
+            _uiState.update { it.copy(isLoadingDns = true, remoteDnsError = null) }
+            try {
+                val message = action()
+                _uiState.update {
+                    it.withDnsSources(dnsRepository.sources, url).copy(
+                        isLoadingDns = false, showCustomDnsDialog = false, message = message
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val reason = when {
+                    e is IllegalArgumentException -> e.message ?: "订阅地址或内容无效"
+                    e.message?.startsWith("HTTP ") == true -> "订阅请求失败（${e.message}）"
+                    else -> "订阅操作失败，请检查网络或地址后重试"
+                }
+                _uiState.update {
+                    if (it.showCustomDnsDialog) it.copy(isLoadingDns = false, remoteDnsError = reason)
+                    else it.copy(isLoadingDns = false, message = reason)
+                }
             }
         }
     }
@@ -208,6 +252,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 }
 
+data class RankedSpeedTestResult(val rank: Int, val result: SpeedTestResult)
+
+private val regionOrder = listOf("韩国", "台湾", "香港", "日本", "国内", "国际", "自定义", "远程")
+
 data class UiState(
     val networkInfo: NetworkInfo = NetworkInfo.DISCONNECTED,
     val dnsList: List<DnsServer> = emptyList(),
@@ -224,14 +272,43 @@ data class UiState(
     val isUpdatingHistory: Boolean = false,
     val showCustomDnsDialog: Boolean = false,
     val customDnsError: String? = null,
-    val message: String? = null
+    val message: String? = null,
+    val selectedRegion: String? = null,
+    val customDnsList: List<DnsServer> = emptyList(),
+    val remoteDnsList: List<DnsServer> = emptyList(),
+    val remoteDnsUrl: String = "",
+    val remoteDnsError: String? = null
 ) {
     val busy: Boolean get() = isTesting || isLoadingDns || isUpdatingHistory
     val successCount: Int get() = testResults.count { it.isSuccess }
     val hasResults: Boolean get() = testResults.isNotEmpty()
+    val remoteDnsCount: Int get() = remoteDnsList.size
+
+    val availableRegions: List<String>
+        get() {
+            val regions = testResults.map { it.dnsServer.region.trim() }.filter { it.isNotEmpty() }.toSet()
+            return regionOrder.filter { it in regions } + regions.filterNot { it in regionOrder }
+        }
+
+    val filteredRankedResults: List<RankedSpeedTestResult>
+        get() = testResults.mapIndexedNotNull { index, result ->
+            if (selectedRegion == null || result.dnsServer.region.trim() == selectedRegion) {
+                RankedSpeedTestResult(index + 1, result)
+            } else null
+        }
+
+    internal fun withDnsSources(sources: DnsSources, url: String = remoteDnsUrl) = copy(
+        dnsList = sources.dnsList,
+        customDnsList = sources.customDnsList,
+        remoteDnsList = sources.remoteDnsList,
+        remoteDnsUrl = url
+    )
 
     internal fun restoreResults(results: List<SpeedTestResult>, time: Long?) = copy(
         testResults = results,
+        selectedRegion = selectedRegion?.takeIf { region ->
+            results.any { it.dnsServer.region.trim() == region }
+        },
         // 与测速排序保持一致，旧记录只有 MB/s 时换算为字节/秒。
         bestResult = results.filter { it.isSuccess }.maxWithOrNull(
             compareBy<SpeedTestResult> {

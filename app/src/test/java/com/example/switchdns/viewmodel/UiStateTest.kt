@@ -3,6 +3,7 @@ package com.example.switchdns.viewmodel
 import com.example.switchdns.data.model.DnsServer
 import com.example.switchdns.data.model.SpeedTestResult
 import com.example.switchdns.data.model.TestStatus
+import com.example.switchdns.data.repository.DnsSources
 import com.example.switchdns.domain.usecase.NetworkDiagnostic
 import com.example.switchdns.domain.usecase.SpeedTestProgress
 import org.junit.Assert.assertEquals
@@ -21,6 +22,76 @@ class UiStateTest {
     )
     private val reused = best.copy(dnsServer = other, latencyMs = 12, reusedSpeedFromIp = true)
     private val results = listOf(best, reused)
+
+    private fun regionalResults(vararg regions: String) = regions.mapIndexed { i, region ->
+        best.copy(dnsServer = dns.copy(id = "dns-$i", primaryDns = "192.0.2.${i + 1}", region = region))
+    }
+
+    @Test
+    fun availableRegionsDeduplicateIgnoreBlanksAndKeepUnknownRegionsInEncounterOrder() {
+        val state = UiState(testResults = regionalResults(
+            "远程", "新加坡", "日本", "", " 国际 ", "韩国", "香港", "自定义", "   ",
+            "台湾", "国内", "澳洲", "日本", "新加坡", "国际"
+        ))
+        assertEquals(
+            listOf("韩国", "台湾", "香港", "日本", "国内", "国际", "自定义", "远程", "新加坡", "澳洲"),
+            state.availableRegions
+        )
+        assertTrue(UiState(testResults = results).availableRegions.isEmpty())
+    }
+
+    @Test
+    fun filteringKeepsGlobalRanksAndRecommendationIncludingUnclassifiedResultsInAll() {
+        val sorted = regionalResults("国内", "日本", "", " 日本 ", "香港")
+        val all = UiState().restoreResults(sorted, 123L)
+        assertEquals(listOf(1, 2, 3, 4, 5), all.filteredRankedResults.map { it.rank })
+        assertEquals(sorted, all.filteredRankedResults.map { it.result })
+        val japan = all.copy(selectedRegion = "日本")
+        assertEquals(
+            listOf(RankedSpeedTestResult(2, sorted[1]), RankedSpeedTestResult(4, sorted[3])),
+            japan.filteredRankedResults
+        )
+        assertEquals(sorted.first(), japan.bestResult)
+        assertEquals(all.availableRegions, japan.availableRegions)
+        assertEquals(sorted, japan.testResults)
+    }
+
+    @Test
+    fun newTestAndClearedHistoryResetSelectionAndRestoreDropsOnlyMissingRegion() {
+        val sorted = regionalResults("台湾", "香港")
+        val state = UiState(testResults = sorted, selectedRegion = "香港")
+        val started = state.onProgress(SpeedTestProgress.Started(2))
+        assertNull(started.selectedRegion)
+        assertTrue(started.availableRegions.isEmpty())
+        val cleared = state.restoreResults(emptyList(), null)
+        assertNull(cleared.selectedRegion)
+        assertTrue(cleared.filteredRankedResults.isEmpty())
+        assertEquals("香港", state.restoreResults(sorted.reversed(), 1L).selectedRegion)
+        val restored = state.restoreResults(sorted.take(1), 2L)
+        assertNull(restored.selectedRegion)
+        assertEquals(listOf(RankedSpeedTestResult(1, sorted.first())), restored.filteredRankedResults)
+    }
+
+    @Test
+    fun dnsSourcesKeepCustomAndRemoteSeparateEvenWhenTheyShareARegion() {
+        val custom = dns.copy(isBuiltIn = false, region = "自定义")
+        val remote = other.copy(isBuiltIn = false, region = "自定义")
+        val url = "https://example.invalid/dns.json"
+        val sources = DnsSources(listOf(custom, remote), listOf(custom), listOf(remote))
+        val loaded = UiState().withDnsSources(sources, url)
+        assertEquals(listOf(custom), loaded.customDnsList)
+        assertEquals(listOf(remote), loaded.remoteDnsList)
+        assertEquals(1, loaded.remoteDnsCount)
+        assertEquals(url, loaded.remoteDnsUrl)
+        val hidden = loaded.withDnsSources(DnsSources(listOf(custom), listOf(custom)))
+        assertEquals(url, hidden.remoteDnsUrl)
+        assertEquals(0, hidden.remoteDnsCount)
+        val cleared = loaded.withDnsSources(DnsSources(listOf(custom), listOf(custom)), "")
+        assertEquals("", cleared.remoteDnsUrl)
+        assertEquals(0, cleared.remoteDnsCount)
+        assertEquals(listOf(custom), cleared.customDnsList)
+        assertEquals(listOf(custom), cleared.dnsList)
+    }
 
     @Test
     fun progressClearsPreviousRunTracksBothStagesAndPublishesRecommendationOnlyAtCompletion() {
