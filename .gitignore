@@ -8,3 +8,7 @@ app/build/
 .zcf/
 
 .ace-tool/
+*.jks
+*.keystore
+keystore.properties
+
